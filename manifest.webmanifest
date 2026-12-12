@@ -1,0 +1,14 @@
+{
+  "name": "Xưởng dịch truyện",
+  "short_name": "Xưởng dịch truyện",
+  "description": "Công cụ dịch truyện tranh chạy ngay trong trình duyệt: tự quét nét chữ trong bóng thoại, chạm để nhập lời dịch hoặc nhờ Gemini dịch nháp, nạp font riêng, chỉnh cỡ chữ và giãn dòng rồi xuất ảnh.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#e9ebf2",
+  "theme_color": "#1581c4",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
