@@ -1422,57 +1422,32 @@ function createDetector() {
     let near = 0;
     for (const i of idx) {
       const d = Math.abs(src[i * 4] - med[0]) + Math.abs(src[i * 4 + 1] - med[1]) + Math.abs(src[i * 4 + 2] - med[2]);
-      if (d < 36) near++;
+      if (d < 45) near++;
     }
-    if (near > idx.length * 0.86) {
-      for (let i = 0; i < w * h; i++) if (mask[i]) put(i, med);
+    if (near > idx.length * 0.82) {
+      // nền đều: tô phẳng, quét luôn viền xám mờ quanh chữ; nét vẽ đậm được giữ nguyên
+      for (let i = 0; i < w * h; i++) {
+        const d = Math.abs(src[i * 4] - med[0]) + Math.abs(src[i * 4 + 1] - med[1]) + Math.abs(src[i * 4 + 2] - med[2]);
+        if (mask[i] || d <= 110) put(i, med);
+      }
       return out;
     }
-    const col = new Float32Array(w * h * 3), known = new Uint8Array(w * h), queued = new Uint8Array(w * h);
+    // nền có hoa văn: lấy điểm đối xứng qua mép vùng xoá để giữ hạt tram
+    const lum = (n) => src[n * 4] * 0.3 + src[n * 4 + 1] * 0.59 + src[n * 4 + 2] * 0.11;
+    const ls = idx.map(lum).sort((a, b) => a - b), lo = ls[Math.floor(ls.length * 0.15)] - 20;
     for (let i = 0; i < w * h; i++) {
-      col[i * 3] = src[i * 4]; col[i * 3 + 1] = src[i * 4 + 1]; col[i * 3 + 2] = src[i * 4 + 2];
-      known[i] = mask[i] ? 0 : 1;
-    }
-    let front = [];
-    const touchesKnown = (x, y) => (x > 0 && known[y * w + x - 1]) || (x < w - 1 && known[y * w + x + 1]) ||
-      (y > 0 && known[(y - 1) * w + x]) || (y < h - 1 && known[(y + 1) * w + x]);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (!known[y * w + x] && touchesKnown(x, y)) { front.push(y * w + x); queued[y * w + x] = 1; }
+      if (!mask[i]) continue;
+      const x = i % w, y = (i - x) / w;
+      let best = -1, bd = Infinity;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        let d = 1, ax = x + dx, ay = y + dy;
+        while (ax >= 0 && ay >= 0 && ax < w && ay < h && mask[ay * w + ax]) { d++; ax += dx; ay += dy; }
+        const sx = x + dx * 2 * d, sy = y + dy * 2 * d;
+        if (d >= bd || sx < 0 || sy < 0 || sx >= w || sy >= h) continue;
+        const n = sy * w + sx;
+        if (!mask[n] && lum(n) >= lo) { best = n; bd = d; }
       }
-    }
-    while (front.length) {
-      const vals = [];
-      for (const p of front) {
-        const x = p % w, y = (p - x) / w;
-        let r = 0, g = 0, b = 0, t = 0;
-        for (let dy = -3; dy <= 3; dy++) {
-          for (let dx = -3; dx <= 3; dx++) {
-            const nx = x + dx, ny = y + dy;
-            if (nx < 0 || ny < 0 || nx >= w || ny >= h || (!dx && !dy)) continue;
-            const n = ny * w + nx;
-            if (!known[n]) continue;
-            const k = 1 / (dx * dx + dy * dy);
-            r += col[n * 3] * k; g += col[n * 3 + 1] * k; b += col[n * 3 + 2] * k; t += k;
-          }
-        }
-        vals.push(t ? [r / t, g / t, b / t] : med);
-      }
-      const next = [];
-      front.forEach((p, i) => {
-        col[p * 3] = vals[i][0]; col[p * 3 + 1] = vals[i][1]; col[p * 3 + 2] = vals[i][2];
-        known[p] = 1;
-      });
-      for (const p of front) {
-        const x = p % w, y = (p - x) / w;
-        for (const n of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
-          if (n >= 0 && !known[n] && !queued[n]) { queued[n] = 1; next.push(n); }
-        }
-      }
-      front = next;
-    }
-    for (let i = 0; i < w * h; i++) {
-      if (mask[i]) put(i, [col[i * 3], col[i * 3 + 1], col[i * 3 + 2]]);
+      put(i, best < 0 ? med : [src[best * 4], src[best * 4 + 1], src[best * 4 + 2]]);
     }
     return out;
   }
@@ -1785,7 +1760,7 @@ function patchCanvas(page, r, data) {
   const c = cacheFor(r.mask);
   const key = [page.id, r.x, r.y, r.rev, r.erase, r.erase === 'color' ? r.eraseColor : ''].join();
   if (c.patch && c.patch.key === key) return c.patch;
-  const M = 6;
+  const M = clamp(Math.round((r.textH || 16) * 0.5), 6, 24);
   const ox = Math.max(0, r.x - M), oy = Math.max(0, r.y - M);
   const w = Math.min(page.w, r.x + r.w + M) - ox, h = Math.min(page.h, r.y + r.h + M) - oy;
   const src = new Uint8ClampedArray(w * h * 4), mask = new Uint8Array(w * h);
@@ -2411,6 +2386,16 @@ function onPointerDown(e) {
   else if (state.tool === 'box') gesture = { type: 'box', start: s, a: pt, b: pt };
   else if (state.tool === 'brush' || state.tool === 'erase') { hover = s; gesture = startPaint(s, pt, state.tool === 'erase'); }
   else gesture = startSelect(s, pt);
+  // giữ 0,35 giây trên chữ đã dịch thì chuyển sang kéo chữ; vùng xoá chữ gốc đứng yên
+  const g = gesture, held = (g.type === 'tap' || g.type === 'wand') && hitRegion(pt);
+  if (held && held.text.trim()) setTimeout(() => {
+    if (gesture !== g || g.moved) return;
+    state.selected = held.id;
+    gesture = { type: 'move', held: true, start: g.start, from: pt, region: held, box: { ...held.box } };
+    if (navigator.vibrate) navigator.vibrate(15);
+    toast('Kéo để di chuyển chữ');
+    requestDraw();
+  }, 350);
   requestDraw();
 }
 
@@ -2486,7 +2471,10 @@ function onPointerUp(e) {
   if (!g) return;
   if (g.type === 'paint') finishPaint(g);
   else if (e.type !== 'pointercancel') {
-    if (g.type === 'box' && g.moved) {
+    if (g.held) {
+      select(g.region.id, { focus: false });
+      if (g.recorded) touch(curPage());
+    } else if (g.type === 'box' && g.moved) {
       const rect = { x0: Math.min(g.a.x, g.b.x), y0: Math.min(g.a.y, g.b.y), x1: Math.max(g.a.x, g.b.x), y1: Math.max(g.a.y, g.b.y) };
       if (rect.x1 - rect.x0 > 4 && rect.y1 - rect.y0 > 4) boxAt(rect);
     } else if (g.type === 'wand' && !g.moved) wandAt(g.pt);
@@ -4119,6 +4107,8 @@ function bindFiles() {
 }
 
 function bindCanvas() {
+  canvas.style.webkitUserSelect = 'none';
+  canvas.style.webkitTouchCallout = 'none';
   canvas.addEventListener('pointerdown', onPointerDown);
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
