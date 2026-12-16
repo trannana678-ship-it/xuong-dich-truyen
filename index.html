@@ -3593,7 +3593,7 @@ async function gemRequest(path, init, signal) {
       const ctl = new AbortController();
       const abort = () => ctl.abort();
       if (signal) signal.addEventListener('abort', abort, { once: true });
-      const timer = setTimeout(abort, 60000);
+      const timer = setTimeout(abort, 90000);
       let res, data = null;
       try {
         res = await fetch(GEM.base + path, { ...init, signal: ctl.signal });
@@ -3757,8 +3757,20 @@ function gemFocusKey(message) {
 }
 
 // Dùng chung key, model và cách xử lý lỗi cho dịch riêng lẻ và dịch nhiều vùng.
+// Model đang chọn quá tải (quá lâu / lỗi máy chủ) thì gọi lại bằng bản Lite nhẹ hơn
 async function gemGenerate(parts, signal, json = false) {
-  const model = gemModel();
+  const model = gemModel(), lite = 'gemini-3.5-flash-lite';
+  try {
+    return await gemGenerateWith(model, parts, signal, json);
+  } catch (e) {
+    const slow = e instanceof GemError && (e.kind === 'timeout' || e.status >= 500);
+    if (!slow || model === lite || (signal && signal.aborted)) throw e;
+    try { return await gemGenerateWith(lite, parts, signal, json); }
+    catch (e2) { throw signal && signal.aborted ? e2 : e; }
+  }
+}
+
+async function gemGenerateWith(model, parts, signal, json) {
   const ver = /^gemini-(\d+)/.exec(model);
   const config = {};
   if (json) config.responseMimeType = 'application/json';
@@ -3912,7 +3924,7 @@ function bindBatch() {
         await nextFrame();
         const group = [], parts = [];
         let bytes = 0;
-        while (pos < queue.length && group.length < 24 && bytes < 8 * 1024 * 1024 && !signal.aborted) {
+        while (pos < queue.length && group.length < 4 && bytes < 8 * 1024 * 1024 && !signal.aborted) {
           const item = queue[pos++], { no, r } = item;
           const data = await gemCrop(p, r);
           bytes += data.length;
