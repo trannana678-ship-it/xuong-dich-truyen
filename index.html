@@ -1107,7 +1107,11 @@ function createDetector() {
       keep = keep.filter((k) => stats[k].ink >= top * 0.08);
     }
     const single = keep.length === 1 && !info.strict;
-    return keep.map((k) => buildRegion(ctx, win, ip, groups[k], stats[k], info, single));
+    return keep.map((k) => {
+      const t = stats[k];
+      return Object.assign(buildRegion(ctx, win, ip, groups[k], t, info, single),
+        { q: { sig: t.sig, con: t.consistent, stroke: t.stroke, s: t.s, solid: info.solid, share: (t.w * t.h) / info.filled } });
+    });
   }
 
   function detectPass(ctx, inverted) {
@@ -1125,6 +1129,8 @@ function createDetector() {
       const huge = comp.area > 0.3 * W * H || (borders >= 2 && (bw > 0.6 * W || bh > 0.6 * H));
       if (inverted && huge) continue;
       out.push(...analyzeBubble(ctx, comp, { sMin, maxGlyph, strict: huge, inverted, relaxed: false }));
+      // ô lời dẫn dính liền hình vẽ: quét lại, chỉ xét nét cỡ chữ in
+      if (comp.area > 0.03 * W * H) out.push(...analyzeBubble(ctx, comp, { sMin, maxGlyph: Math.min(W, H) * 0.035, strict: false, inverted, relaxed: false }));
     }
     return out;
   }
@@ -1158,6 +1164,24 @@ function createDetector() {
     return kept;
   }
 
+  // Tự quét chỉ giữ lời in trong ô thoại; tiếng động, hình vẽ thì người dùng tự khoanh
+  function isSpeech(rgba, W, H, r) {
+    const q = r.q, p = clamp(Math.round(0.5 * q.s), 3, 8);
+    let dark = 0, n = 0;
+    for (let y = Math.max(0, r.y - p); y < Math.min(H, r.y + r.h + p); y++) {
+      for (let x = Math.max(0, r.x - p); x < Math.min(W, r.x + r.w + p); x++) {
+        const lx = x - r.x, ly = y - r.y;
+        if (lx >= 0 && ly >= 0 && lx < r.w && ly < r.h && r.mask[ly * r.w + lx]) continue;
+        const i = (y * W + x) * 4, sum = rgba[i] + rgba[i + 1] + rgba[i + 2];
+        n++;
+        if (r.inverted ? sum > 435 : sum < 330) dark++;
+      }
+    }
+    const ok = dark / Math.max(1, n) < (q.sig >= 8 ? 0.12 : 0.07) && q.stroke > 0.08 && q.stroke < 0.18 &&
+      (q.sig >= 6 ? q.con >= 0.5 : q.sig >= 2 && q.solid >= 0.85 && q.share < 0.45);
+    return ok;
+  }
+
   // Quét cả trang
   function detect(rgba, W, H, opts) {
     const g = toGray(rgba, W * H);
@@ -1166,7 +1190,7 @@ function createDetector() {
       const inv = detectPass({ g: invert(g), rgba, W, H, T: darkThreshold(opts.sens), opts }, true);
       for (const r of inv) if (!regions.some((q) => overlapRatio(r, q) > 0.15)) regions.push(r);
     }
-    return dedupe(regions);
+    return dedupe(regions.filter((r) => isSpeech(rgba, W, H, r)));
   }
 
   // Chạm vào một bóng bị sót để quét riêng bóng đó

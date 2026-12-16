@@ -1,4 +1,4 @@
-const CACHE = 'xuong-dich-truyen-v3';
+const CACHE = 'xuong-dich-truyen-v4';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
